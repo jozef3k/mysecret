@@ -1,0 +1,40 @@
+<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control panel</title>
+<style>body{font-family:sans-serif;max-width:620px;margin:auto;padding:12px;background:#14121f;color:#eee}button{padding:8px 12px;border:0;border-radius:6px;background:#7c4dff;color:#fff;margin:3px;font-size:15px}
+button.on{background:#4caf50}input[type=text]{width:100%;box-sizing:border-box;font-size:16px;padding:8px;border-radius:6px;border:0;margin:2px 0}.card{background:#1f1b33;border-radius:10px;padding:10px;margin:8px 0}
+td{padding:4px;border-bottom:1px solid #333}img.p{max-width:100%;max-height:120px;display:block;margin:6px 0;background:#fff3}label{font-size:13px;color:#bbb;display:block;margin-top:6px}</style></head><body>
+<h2>Control panel</h2><a href="index.html" style="color:#aaf">← Back to the app</a><div id="msg" style="color:#8f8"></div>
+<div id="tabs"><button id="t_content" onclick="tab('content')">Texts</button><button id="t_images" onclick="tab('images')">Images</button><button id="t_users" onclick="tab('users')">Users &amp; rooms</button></div>
+<div id="o"></div>
+<script src="config.js"></script><script type="module">
+import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
+const sb=createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY),$=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let content={},lang='ar',cur='content',ok=false;
+const say=m=>{$('msg').textContent=m;setTimeout(()=>$('msg').textContent='',4000)};
+async function init(){const{data:{user}}=await sb.auth.getUser();if(!user){$('o').textContent='Please log in from the main page first.';return}
+const{data:me}=await sb.from('profiles').select('is_admin').eq('id',user.id).single();if(!me?.is_admin){$('o').textContent='Not allowed. Admin only.';return}
+ok=true;await loadC();tab('content')}
+async function loadC(){const{data}=await sb.from('site_content').select('key,lang,value');content={};(data||[]).forEach(r=>content[r.key+'|'+r.lang]=r.value)}
+window.tab=n=>{if(!ok)return;cur=n;['content','images','users'].forEach(x=>$('t_'+x).className=x===n?'on':'');({content:showContent,images:showImages,users:showUsers})[n]()};
+window.setL=l=>{lang=l;showContent()};
+function showContent(){const L=['ar','en','fr'];
+$('o').innerHTML='<div>'+L.map(l=>`<button class="${l===lang?'on':''}" onclick="setL('${l}')">${l.toUpperCase()}</button>`).join('')+'</div>'+
+Object.keys(TEXTS).map(k=>`<label>${k} <small>(default: ${esc(TEXTS[k][lang]||TEXTS[k].ar)})</small></label><input type="text" data-k="${k}" value="${esc(content[k+'|'+lang]??'')}" placeholder="${esc(TEXTS[k][lang]||TEXTS[k].ar)}">`).join('')+
+'<button onclick="saveAll()">Save texts ('+lang.toUpperCase()+')</button><p><small>Leave a box empty to use the default text.</small></p>'}
+window.saveAll=async()=>{const rows=[],del=[];document.querySelectorAll('input[data-k]').forEach(i=>{const k=i.dataset.k,v=i.value.trim();if(v)rows.push({key:k,lang,value:v,updated_at:new Date().toISOString()});else if(content[k+'|'+lang]!==undefined)del.push(k)});
+if(rows.length){const{error}=await sb.from('site_content').upsert(rows);if(error)return say('Error: '+error.message)}
+for(const k of del){await sb.from('site_content').delete().eq('key',k).eq('lang',lang)}
+await loadC();say('Saved ✔')}
+function showImages(){$('o').innerHTML=Object.keys(IMAGES).map(k=>{const u=content[k+'|all'];return `<div class="card"><b>${esc(IMAGES[k].en)}</b> <small>(${esc(IMAGES[k].ar)})</small>${u?`<img class="p" src="${esc(u)}">`:'<div><small>No image yet</small></div>'}
+<input type="file" accept="image/*" onchange="up('${k}',this)">${u?`<button onclick="rm('${k}')">Remove</button>`:''}</div>`}).join('')+'<p><small>Max 2 MB per image (png, jpg, webp, gif).</small></p>'}
+window.up=async(k,inp)=>{const f=inp.files[0];if(!f)return;if(f.size>2097152)return say('Image is bigger than 2 MB');
+const ext=(f.name.split('.').pop()||'png').toLowerCase().replace(/[^a-z0-9]/g,'');const path=k+'-'+Date.now()+'.'+ext;
+say('Uploading...');const{error}=await sb.storage.from('site').upload(path,f,{upsert:true,contentType:f.type});if(error)return say('Error: '+error.message);
+const url=sb.storage.from('site').getPublicUrl(path).data.publicUrl;const r=await sb.from('site_content').upsert({key:k,lang:'all',value:url});if(r.error)return say('Error: '+r.error.message);
+await loadC();showImages();say('Image saved ✔')};
+window.rm=async k=>{await sb.from('site_content').delete().eq('key',k).eq('lang','all');await loadC();showImages();say('Removed')};
+async function showUsers(){const{data:us}=await sb.from('profiles').select('*').order('created_at',{ascending:false});const{data:rs}=await sb.from('rooms').select('*').eq('is_live',true);
+$('o').innerHTML=`<h3>Live rooms (${rs.length})</h3>`+rs.map(r=>`<div>${esc(r.title)} <button onclick="endR('${r.id}')">End</button></div>`).join('')+
+`<h3>Users (${us.length})</h3><table>`+us.map(u=>`<tr><td>${esc(u.username)}</td><td>🪙${u.coins}</td><td>${u.banned?'⛔':''}</td><td><button onclick="ban('${u.id}',${!u.banned})">${u.banned?'Unban':'Ban'}</button><button onclick="give('${u.id}')">+coins</button></td></tr>`).join('')+'</table>'}
+window.ban=async(uid,b)=>{await sb.rpc('admin_ban',{uid,b});showUsers()};window.give=async uid=>{const a=+prompt('How many coins?','50');if(a)await sb.rpc('admin_give',{uid,amt:a});showUsers()};window.endR=async rid=>{await sb.rpc('end_room',{rid});showUsers()};
+init();</script></body></html>

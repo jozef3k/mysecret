@@ -1,0 +1,71 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voice Rooms</title>
+<style>body{font-family:sans-serif;max-width:520px;margin:auto;padding:12px;background:#14121f;color:#eee}input,button{font-size:16px;padding:10px;border-radius:8px;border:0;margin:3px}
+button{background:#7c4dff;color:#fff}button.s{background:#3b3566;padding:6px 10px;font-size:13px}.card{background:#1f1b33;border-radius:10px;padding:10px;margin:8px 0}
+.u{display:inline-block;background:#2d2750;padding:6px 10px;border-radius:14px;margin:3px}.talk{outline:2px solid #4caf50}#chat{height:180px;overflow:auto}
+#logo{max-height:56px;display:block;margin:4px 0}#banner{width:100%;max-height:160px;object-fit:cover;border-radius:10px;display:block;margin:6px 0}.gi{width:28px;height:28px;object-fit:contain;vertical-align:middle}</style></head><body>
+<div id="langs"><button class="s" onclick="setLang('ar')">AR</button><button class="s" onclick="setLang('en')">EN</button><button class="s" onclick="setLang('fr')">FR</button></div>
+<img id="logo" hidden alt=""><img id="banner" hidden alt="">
+<div id="auth"><h2 data-i18n="app_title"></h2><input id="em" type="email" data-ph="login_email"><input id="pw" type="password" data-ph="login_password"><input id="un" data-ph="login_username">
+<div><button onclick="signIn()" data-i18n="btn_login"></button><button class="s" onclick="signUp()" data-i18n="btn_signup"></button></div><div id="amsg"></div></div>
+<div id="home" hidden><div><span data-i18n="hello"></span> <b id="who"></b> | 🪙<b id="coins"></b> <button class="s" onclick="out()" data-i18n="btn_logout"></button> <a id="adm" href="admin.html" hidden style="color:#aaf" data-i18n="admin_link"></a></div>
+<div><input id="rt" data-ph="new_room_ph"><button onclick="mk()" data-i18n="btn_new_room"></button></div><h3 data-i18n="live_rooms"></h3><div id="rooms"></div></div>
+<div id="room" hidden><button class="s" onclick="leave()" data-i18n="btn_leave"></button> <b id="rtitle"></b>
+<h4 data-i18n="speakers"></h4><div id="sp"></div><h4 data-i18n="listeners"></h4><div id="ls"></div>
+<div id="giftpick" class="card" hidden></div><div id="ctl"></div><div id="chat" class="card"></div><input id="msg" data-ph="msg_ph"><button onclick="send()" data-i18n="btn_send"></button></div>
+<audio id="aud" autoplay></audio>
+<script src="https://unpkg.com/livekit-client@2/dist/livekit-client.umd.js"></script><script src="config.js"></script>
+<script type="module">
+import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
+const sb=createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY),$=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let me,prof,rid,lk,ch,mems=[],profs={},hostId,myRole,content={},lang=localStorage.lang||'ar';
+const t=k=>content[k+'|'+lang]??(TEXTS[k]&&(TEXTS[k][lang]||TEXTS[k].ar))??k;
+const img=k=>content[k+'|all']||'';
+const GIFTS=[['gift_rose','🌹',5,'gift_rose_img'],['gift_coffee','☕',10,'gift_coffee_img'],['gift_crown','👑',50,'gift_crown_img']];
+const gIcon=g=>img(g[3])?`<img class="gi" src="${esc(img(g[3]))}" alt="">`:g[1];
+function applyStatic(){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.title=t('app_title');
+document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));document.querySelectorAll('[data-ph]').forEach(e=>e.placeholder=t(e.dataset.ph));
+[['logo','logo'],['banner','banner']].forEach(([id,k])=>{const e=$(id),u=img(k);e.hidden=!u;if(u)e.src=u})}
+window.setLang=l=>{lang=l;localStorage.lang=l;applyStatic();if(me){if(!$('home').hidden)listRooms();if(rid)render()}};
+async function loadContent(){const{data}=await sb.from('site_content').select('key,lang,value');content={};(data||[]).forEach(r=>content[r.key+'|'+r.lang]=r.value);applyStatic()}
+window.signUp=async()=>{const{error}=await sb.auth.signUp({email:$('em').value,password:$('pw').value,options:{data:{username:$('un').value.trim()}}});$('amsg').textContent=error?error.message:t('signup_ok')};
+window.signIn=async()=>{const{error}=await sb.auth.signInWithPassword({email:$('em').value,password:$('pw').value});if(error)$('amsg').textContent=error.message;else boot()};
+window.out=async()=>{await sb.auth.signOut();location.reload()};
+async function loadProf(){const{data}=await sb.from('profiles').select('*').eq('id',me.id).single();prof=data;$('who').textContent=prof.username;$('coins').textContent=prof.coins;$('adm').hidden=!prof.is_admin}
+async function boot(){await loadContent();const{data:{session}}=await sb.auth.getSession();if(!session)return;me=session.user;await loadProf();if(prof.banned){alert('Banned');return out()}
+$('auth').hidden=true;$('home').hidden=false;listRooms();sb.channel('rooms').on('postgres_changes',{event:'*',schema:'public',table:'rooms'},listRooms).subscribe()}
+async function listRooms(){const{data}=await sb.from('rooms').select('id,title,host_id').eq('is_live',true).order('created_at',{ascending:false});
+$('rooms').innerHTML=(data||[]).map(r=>`<div class="card">${esc(r.title)} <button class="s" onclick="enter('${r.id}')">${t('btn_enter')}</button></div>`).join('')||t('no_rooms')}
+window.mk=async()=>{const title=$('rt').value.trim();if(!title)return;const{data,error}=await sb.rpc('create_room',{t:title});if(error)return alert(error.message);enter(data)};
+window.enter=async id=>{rid=id;const{error}=await sb.rpc('join_room',{rid});if(error)return alert(error.message);
+const{data:r}=await sb.from('rooms').select('*').eq('id',id).single();hostId=r.host_id;$('rtitle').textContent=r.title;$('home').hidden=true;$('room').hidden=false;$('chat').innerHTML='';
+await refresh();const{data:old}=await sb.from('messages').select('*').eq('room_id',id).order('id',{ascending:false}).limit(30);(old||[]).reverse().forEach(addMsg);
+ch=sb.channel('r'+id).on('postgres_changes',{event:'*',schema:'public',table:'room_members',filter:'room_id=eq.'+id},refresh)
+.on('postgres_changes',{event:'INSERT',schema:'public',table:'messages',filter:'room_id=eq.'+id},p=>addMsg(p.new))
+.on('postgres_changes',{event:'INSERT',schema:'public',table:'gifts',filter:'room_id=eq.'+id},p=>{addGift(p.new);loadProf()})
+.on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:'id=eq.'+id},p=>{if(!p.new.is_live){alert(t('room_ended'));leave()}}).subscribe()};
+async function refresh(){const{data}=await sb.from('room_members').select('*').eq('room_id',rid);mems=data||[];
+const need=mems.map(m=>m.user_id).filter(u=>!profs[u]);if(need.length){const{data:p}=await sb.from('profiles').select('id,username').in('id',need);(p||[]).forEach(x=>profs[x.id]=x.username)}
+const my=mems.find(m=>m.user_id===me.id);if(!my)return;const prev=myRole;myRole=my.role;render();if(prev!==myRole)await connectAudio()}
+const nm=u=>esc(profs[u]||'?');
+function render(){const spk=mems.filter(m=>m.role!=='listener'),ls=mems.filter(m=>m.role==='listener'),isHost=hostId===me.id||prof.is_admin;
+$('sp').innerHTML=spk.map(m=>`<span class="u" id="p${m.user_id}">${m.role==='host'?'👑 ':'🎤 '}${nm(m.user_id)} ${m.user_id!==me.id?`<button class="s" onclick="gift('${m.user_id}')">🎁</button>`:''}${isHost&&m.role==='speaker'?`<button class="s" onclick="setRole('${m.user_id}','listener')">⬇</button>`:''}</span>`).join('');
+$('ls').innerHTML=ls.map(m=>`<span class="u">${m.hand_raised?'✋ ':''}${nm(m.user_id)} ${isHost&&m.hand_raised?`<button class="s" onclick="setRole('${m.user_id}','speaker')">${t('btn_allow_speak')}</button>`:''}</span>`).join('');
+$('ctl').innerHTML=myRole==='listener'?`<button onclick="hand(true)">${t('btn_hand')}</button><button class="s" onclick="hand(false)">${t('btn_hand_cancel')}</button>`:`<button id="mt" onclick="mute()">${t('btn_mute')}</button>`;
+if(isHost)$('ctl').innerHTML+=`<button class="s" onclick="endRoom()">${t('btn_end')}</button>`}
+window.hand=up=>sb.rpc('raise_hand',{rid,up});window.setRole=(uid,new_role)=>sb.rpc('set_role',{rid,uid,new_role});window.endRoom=()=>sb.rpc('end_room',{rid});
+window.gift=uid=>{const p=$('giftpick');p.hidden=false;p.innerHTML='<b>'+t('gift_title')+'</b><br>'+GIFTS.map((g,i)=>`<button onclick="sendGift('${uid}',${i})">${gIcon(g)} ${esc(t(g[0]))} (${g[2]})</button>`).join('')+' <button class="s" onclick="document.getElementById(\'giftpick\').hidden=true">✖</button>'};
+window.sendGift=async(uid,i)=>{const g=GIFTS[i];$('giftpick').hidden=true;const{error}=await sb.rpc('send_gift',{rid,target:uid,k:g[1],amt:g[2]});if(error)alert(error.message.includes('enough')?t('not_enough'):error.message);else loadProf()};
+function addGift(g){const d=document.createElement('div');d.innerHTML=`🎁 ${nm(g.from_id)} ➜ ${nm(g.to_id)} ${esc(g.kind)}`;$('chat').appendChild(d);$('chat').scrollTop=1e9}
+function addMsg(m){const d=document.createElement('div');d.innerHTML=`<b>${nm(m.user_id)}:</b> ${esc(m.body)}`;$('chat').appendChild(d);$('chat').scrollTop=1e9}
+window.send=async()=>{const body=$('msg').value.trim();if(!body)return;$('msg').value='';await sb.from('messages').insert({room_id:rid,user_id:me.id,body})};
+async function connectAudio(){if(lk){await lk.disconnect()}
+const{data:{session}}=await sb.auth.getSession();const r=await fetch(CFG.SUPABASE_URL+'/functions/v1/livekit-token',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:CFG.SUPABASE_ANON_KEY},body:JSON.stringify({room_id:rid})});
+if(!r.ok){alert('Audio: '+await r.text());return}const{token,url,role}=await r.json();
+lk=new LivekitClient.Room();lk.on(LivekitClient.RoomEvent.TrackSubscribed,tr=>{if(tr.kind==='audio'){const e=tr.attach();e.autoplay=true;document.body.appendChild(e)}});
+lk.on(LivekitClient.RoomEvent.ActiveSpeakersChanged,sp=>{document.querySelectorAll('.u').forEach(e=>e.classList.remove('talk'));sp.forEach(s=>{const e=$('p'+s.identity);if(e)e.classList.add('talk')})});
+await lk.connect(url,token);await lk.startAudio();if(role!=='listener'){try{await lk.localParticipant.setMicrophoneEnabled(true)}catch(e){alert(t('mic_denied'))}}}
+window.mute=async()=>{const on=lk.localParticipant.isMicrophoneEnabled;await lk.localParticipant.setMicrophoneEnabled(!on)};
+window.leave=async()=>{if(lk){await lk.disconnect();lk=null}if(ch)sb.removeChannel(ch);await sb.rpc('leave_room',{rid});rid=null;myRole=null;$('room').hidden=true;$('home').hidden=false;listRooms()};
+applyStatic();loadContent().then(boot);
+</script></body></html>
