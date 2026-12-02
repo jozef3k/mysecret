@@ -1,40 +1,65 @@
 <!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Control panel</title>
-<style>body{font-family:sans-serif;max-width:620px;margin:auto;padding:12px;background:#14121f;color:#eee}button{padding:8px 12px;border:0;border-radius:6px;background:#7c4dff;color:#fff;margin:3px;font-size:15px}
-button.on{background:#4caf50}input[type=text]{width:100%;box-sizing:border-box;font-size:16px;padding:8px;border-radius:6px;border:0;margin:2px 0}.card{background:#1f1b33;border-radius:10px;padding:10px;margin:8px 0}
-td{padding:4px;border-bottom:1px solid #333}img.p{max-width:100%;max-height:120px;display:block;margin:6px 0;background:#fff3}label{font-size:13px;color:#bbb;display:block;margin-top:6px}</style></head><body>
-<h2>Control panel</h2><a href="index.html" style="color:#aaf">← Back to the app</a><div id="msg" style="color:#8f8"></div>
-<div id="tabs"><button id="t_content" onclick="tab('content')">Texts</button><button id="t_images" onclick="tab('images')">Images</button><button id="t_users" onclick="tab('users')">Users &amp; rooms</button></div>
+<style>body{font-family:sans-serif;max-width:640px;margin:auto;padding:12px;background:#14121f;color:#eee}button{padding:10px 12px;border:0;border-radius:8px;background:#7c4dff;color:#fff;margin:3px;font-size:15px}
+button.on{background:#4caf50}button.d{background:#b3261e}button.g{background:#3b3566}input[type=text],input[type=number]{width:100%;box-sizing:border-box;font-size:16px;padding:9px;border-radius:6px;border:0;margin:2px 0}.card{background:#1f1b33;border-radius:10px;padding:10px;margin:8px 0}
+img.p{max-width:100%;max-height:120px;display:block;margin:6px 0;background:#fff3}label{font-size:13px;color:#bbb;display:block;margin-top:6px}small{color:#aaa}#msg{position:sticky;top:0;background:#14121f;color:#8f8;padding:4px 0;min-height:20px}#msg.e{color:#ff8a80}</style></head><body>
+<h2>Control panel (owner)</h2><a href="index.html" style="color:#aaf">← Back to the app</a><div id="msg"></div>
+<div id="tabs"><button id="t_users" onclick="tab('users')">Users</button><button id="t_gifts" onclick="tab('gifts')">Gifts</button><button id="t_images" onclick="tab('images')">Images</button><button id="t_content" onclick="tab('content')">Texts</button></div>
 <div id="o"></div>
 <script src="config.js"></script><script type="module">
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
 const sb=createClient(CFG.SUPABASE_URL,CFG.SUPABASE_ANON_KEY),$=i=>document.getElementById(i);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-let content={},lang='ar',cur='content',ok=false;
-const say=m=>{$('msg').textContent=m;setTimeout(()=>$('msg').textContent='',4000)};
+let content={},lang='ar',ok=false,gifts=[];
+const say=(m,e)=>{const x=$('msg');x.textContent=m;x.className=e?'e':'';if(!e)setTimeout(()=>{if(x.textContent===m)x.textContent=''},4000)};
+async function fn(action,p={}){const{data:{session}}=await sb.auth.getSession();const r=await fetch(CFG.SUPABASE_URL+'/functions/v1/admin-users',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:CFG.SUPABASE_ANON_KEY},body:JSON.stringify({action,...p})});
+let j={};try{j=await r.json()}catch(e){}if(!r.ok||j.error)throw new Error(j.error||('Function error '+r.status));return j}
 async function init(){const{data:{user}}=await sb.auth.getUser();if(!user){$('o').textContent='Please log in from the main page first.';return}
 const{data:me}=await sb.from('profiles').select('is_admin').eq('id',user.id).single();if(!me?.is_admin){$('o').textContent='Not allowed. Admin only.';return}
-ok=true;await loadC();tab('content')}
+ok=true;await loadC();tab('users')}
 async function loadC(){const{data}=await sb.from('site_content').select('key,lang,value');content={};(data||[]).forEach(r=>content[r.key+'|'+r.lang]=r.value)}
-window.tab=n=>{if(!ok)return;cur=n;['content','images','users'].forEach(x=>$('t_'+x).className=x===n?'on':'');({content:showContent,images:showImages,users:showUsers})[n]()};
+window.tab=n=>{if(!ok)return;['users','gifts','images','content'].forEach(x=>$('t_'+x).className=x===n?'on':'');({users:showUsers,gifts:showGifts,images:showImages,content:showContent})[n]()};
+// ---------- Users ----------
+async function showUsers(){$('o').innerHTML='Loading...';
+const{data:us}=await sb.from('profiles').select('*').order('created_at',{ascending:false});const{data:rs}=await sb.from('rooms').select('*').eq('is_live',true);
+let em={};try{(await fn('list')).users.forEach(u=>em[u.id]=u)}catch(e){say('Emails unavailable: '+e.message+' (deploy the admin-users function)',1)}
+$('o').innerHTML=`<button onclick="newUser()">+ Create user</button><h3>Live rooms (${rs.length})</h3>`+rs.map(r=>`<div class="card">${esc(r.title)} <button class="d" onclick="endR('${r.id}')">End room</button></div>`).join('')+
+`<h3>Users (${us.length})</h3>`+us.map(u=>{const e=em[u.id]||{};return `<div class="card"><b>${esc(u.username)}</b> ${u.is_admin?'👑':''} ${u.banned?'⛔':''}<br><small>${esc(e.email||'email: n/a')}<br>🪙${u.coins} · last login: ${e.last_sign_in_at?esc(e.last_sign_in_at.slice(0,16).replace('T',' ')):'never'}</small><br>
+<button class="g" onclick="ban('${u.id}',${!u.banned})">${u.banned?'Unban':'Ban'}</button><button class="g" onclick="give('${u.id}')">+ coins</button><button class="g" onclick="chEmail('${u.id}')">Change email</button><button class="g" onclick="setPw('${u.id}')">Set temp password</button><button class="d" onclick="del('${u.id}','${esc(u.username)}')">Delete</button></div>`}).join('')}
+window.ban=async(uid,b)=>{const{error}=await sb.rpc('admin_ban',{uid,b});if(error)say(error.message,1);showUsers()};
+window.give=async uid=>{const a=+prompt('How many coins? (negative to remove)','50');if(!a)return;const{error}=await sb.rpc('admin_give',{uid,amt:a});if(error)say(error.message,1);showUsers()};
+window.endR=async rid=>{await sb.rpc('end_room',{rid});showUsers()};
+window.chEmail=async id=>{const email=prompt('New email for this user:');if(!email)return;try{await fn('set_email',{id,email});say('Email changed ✔')}catch(e){say(e.message,1)}showUsers()};
+window.setPw=async id=>{const password=prompt('Type a temporary password (8+ characters). Passwords can never be viewed afterwards. Tell the user to use it, then change it with Forgot password:');if(!password)return;try{await fn('set_password',{id,password});say('Temporary password set ✔')}catch(e){say(e.message,1)}};
+window.del=async(id,name)=>{if(!confirm('Delete user '+name+'? This also deletes their messages, gifts and rooms. Cannot be undone.'))return;if(!confirm('Really delete '+name+'?'))return;try{await fn('delete_user',{id});say('Deleted ✔')}catch(e){say(e.message,1)}showUsers()};
+window.newUser=async()=>{const email=prompt('Email of the new user:');if(!email)return;const password=prompt('Temporary password (8+ characters):');if(!password)return;const username=prompt('Username (optional):','')||'';try{await fn('create_user',{email,password,username});say('User created ✔')}catch(e){say(e.message,1)}showUsers()};
+// ---------- Gifts ----------
+async function showGifts(){const{data}=await sb.from('gift_types').select('*').order('sort').order('id');gifts=data||[];
+$('o').innerHTML='<button onclick="addGift()">+ New gift</button>'+gifts.map(g=>`<div class="card" id="g${g.id}"><b>${esc(g.emoji)} ${esc(g.name_en||g.name_ar)}</b> ${g.active?'':'<small>(hidden)</small>'}${g.image_url?`<img class="p" src="${esc(g.image_url)}">`:''}
+<label>Name AR</label><input type="text" id="ga${g.id}" value="${esc(g.name_ar)}"><label>Name EN</label><input type="text" id="ge${g.id}" value="${esc(g.name_en)}"><label>Name FR</label><input type="text" id="gf${g.id}" value="${esc(g.name_fr)}">
+<label>Emoji (used if no image)</label><input type="text" id="gm${g.id}" value="${esc(g.emoji)}"><label>Price (coins)</label><input type="number" id="gp${g.id}" value="${g.price}"><label>Order</label><input type="number" id="gs${g.id}" value="${g.sort}">
+<label>Image (max 2 MB)</label><input type="file" accept="image/*" onchange="gUp(${g.id},this)">${g.image_url?`<button class="g" onclick="gRm(${g.id})">Remove image</button>`:''}
+<br><button onclick="saveGift(${g.id})">Save</button><button class="g" onclick="toggleGift(${g.id},${!g.active})">${g.active?'Hide':'Show'}</button><button class="d" onclick="delGift(${g.id})">Delete</button></div>`).join('')}
+window.addGift=async()=>{const{error}=await sb.from('gift_types').insert({name_en:'New gift',name_ar:'هدية جديدة',name_fr:'Nouveau cadeau',emoji:'🎁',price:5,sort:99});if(error)say(error.message,1);showGifts()};
+window.saveGift=async id=>{const v=k=>$(k+id).value;const price=+v('gp');if(!(price>=1&&price<=1000))return say('Price must be 1 to 1000',1);
+const{error}=await sb.from('gift_types').update({name_ar:v('ga'),name_en:v('ge'),name_fr:v('gf'),emoji:v('gm'),price,sort:+v('gs')||0}).eq('id',id);error?say(error.message,1):say('Saved ✔');showGifts()};
+window.toggleGift=async(id,active)=>{await sb.from('gift_types').update({active}).eq('id',id);showGifts()};
+window.delGift=async id=>{if(!confirm('Delete this gift?'))return;const{error}=await sb.from('gift_types').delete().eq('id',id);if(error)say(error.message,1);showGifts()};
+window.gUp=async(id,inp)=>{const url=await upload('gift'+id,inp);if(!url)return;await sb.from('gift_types').update({image_url:url}).eq('id',id);say('Image saved ✔');showGifts()};
+window.gRm=async id=>{await sb.from('gift_types').update({image_url:''}).eq('id',id);showGifts()};
+async function upload(name,inp){const f=inp.files[0];if(!f)return null;if(f.size>2097152){say('Image is bigger than 2 MB',1);return null}
+const ext=(f.name.split('.').pop()||'png').toLowerCase().replace(/[^a-z0-9]/g,'');const path=name+'-'+Date.now()+'.'+ext;say('Uploading...');
+const{error}=await sb.storage.from('site').upload(path,f,{upsert:true,contentType:f.type});if(error){say('Error: '+error.message,1);return null}return sb.storage.from('site').getPublicUrl(path).data.publicUrl}
+// ---------- Images ----------
+function showImages(){$('o').innerHTML=Object.keys(IMAGES).map(k=>{const u=content[k+'|all'];return `<div class="card"><b>${esc(IMAGES[k].en)}</b> <small>(${esc(IMAGES[k].ar)})</small>${u?`<img class="p" src="${esc(u)}">`:'<div><small>No image yet</small></div>'}
+<input type="file" accept="image/*" onchange="up('${k}',this)">${u?`<button class="g" onclick="rm('${k}')">Remove</button>`:''}</div>`}).join('')+'<p><small>Max 2 MB per image (png, jpg, webp, gif). Gift pictures are in the Gifts tab.</small></p>'}
+window.up=async(k,inp)=>{const url=await upload(k,inp);if(!url)return;const r=await sb.from('site_content').upsert({key:k,lang:'all',value:url});if(r.error)return say(r.error.message,1);await loadC();showImages();say('Image saved ✔')};
+window.rm=async k=>{await sb.from('site_content').delete().eq('key',k).eq('lang','all');await loadC();showImages();say('Removed')};
+// ---------- Texts ----------
 window.setL=l=>{lang=l;showContent()};
-function showContent(){const L=['ar','en','fr'];
-$('o').innerHTML='<div>'+L.map(l=>`<button class="${l===lang?'on':''}" onclick="setL('${l}')">${l.toUpperCase()}</button>`).join('')+'</div>'+
+function showContent(){$('o').innerHTML='<div>'+['ar','en','fr'].map(l=>`<button class="${l===lang?'on':''}" onclick="setL('${l}')">${l.toUpperCase()}</button>`).join('')+'</div>'+
 Object.keys(TEXTS).map(k=>`<label>${k} <small>(default: ${esc(TEXTS[k][lang]||TEXTS[k].ar)})</small></label><input type="text" data-k="${k}" value="${esc(content[k+'|'+lang]??'')}" placeholder="${esc(TEXTS[k][lang]||TEXTS[k].ar)}">`).join('')+
 '<button onclick="saveAll()">Save texts ('+lang.toUpperCase()+')</button><p><small>Leave a box empty to use the default text.</small></p>'}
 window.saveAll=async()=>{const rows=[],del=[];document.querySelectorAll('input[data-k]').forEach(i=>{const k=i.dataset.k,v=i.value.trim();if(v)rows.push({key:k,lang,value:v,updated_at:new Date().toISOString()});else if(content[k+'|'+lang]!==undefined)del.push(k)});
-if(rows.length){const{error}=await sb.from('site_content').upsert(rows);if(error)return say('Error: '+error.message)}
-for(const k of del){await sb.from('site_content').delete().eq('key',k).eq('lang',lang)}
-await loadC();say('Saved ✔')}
-function showImages(){$('o').innerHTML=Object.keys(IMAGES).map(k=>{const u=content[k+'|all'];return `<div class="card"><b>${esc(IMAGES[k].en)}</b> <small>(${esc(IMAGES[k].ar)})</small>${u?`<img class="p" src="${esc(u)}">`:'<div><small>No image yet</small></div>'}
-<input type="file" accept="image/*" onchange="up('${k}',this)">${u?`<button onclick="rm('${k}')">Remove</button>`:''}</div>`}).join('')+'<p><small>Max 2 MB per image (png, jpg, webp, gif).</small></p>'}
-window.up=async(k,inp)=>{const f=inp.files[0];if(!f)return;if(f.size>2097152)return say('Image is bigger than 2 MB');
-const ext=(f.name.split('.').pop()||'png').toLowerCase().replace(/[^a-z0-9]/g,'');const path=k+'-'+Date.now()+'.'+ext;
-say('Uploading...');const{error}=await sb.storage.from('site').upload(path,f,{upsert:true,contentType:f.type});if(error)return say('Error: '+error.message);
-const url=sb.storage.from('site').getPublicUrl(path).data.publicUrl;const r=await sb.from('site_content').upsert({key:k,lang:'all',value:url});if(r.error)return say('Error: '+r.error.message);
-await loadC();showImages();say('Image saved ✔')};
-window.rm=async k=>{await sb.from('site_content').delete().eq('key',k).eq('lang','all');await loadC();showImages();say('Removed')};
-async function showUsers(){const{data:us}=await sb.from('profiles').select('*').order('created_at',{ascending:false});const{data:rs}=await sb.from('rooms').select('*').eq('is_live',true);
-$('o').innerHTML=`<h3>Live rooms (${rs.length})</h3>`+rs.map(r=>`<div>${esc(r.title)} <button onclick="endR('${r.id}')">End</button></div>`).join('')+
-`<h3>Users (${us.length})</h3><table>`+us.map(u=>`<tr><td>${esc(u.username)}</td><td>🪙${u.coins}</td><td>${u.banned?'⛔':''}</td><td><button onclick="ban('${u.id}',${!u.banned})">${u.banned?'Unban':'Ban'}</button><button onclick="give('${u.id}')">+coins</button></td></tr>`).join('')+'</table>'}
-window.ban=async(uid,b)=>{await sb.rpc('admin_ban',{uid,b});showUsers()};window.give=async uid=>{const a=+prompt('How many coins?','50');if(a)await sb.rpc('admin_give',{uid,amt:a});showUsers()};window.endR=async rid=>{await sb.rpc('end_room',{rid});showUsers()};
+if(rows.length){const{error}=await sb.from('site_content').upsert(rows);if(error)return say(error.message,1)}
+for(const k of del){await sb.from('site_content').delete().eq('key',k).eq('lang',lang)}await loadC();say('Saved ✔')};
 init();</script></body></html>

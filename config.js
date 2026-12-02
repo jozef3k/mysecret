@@ -32,13 +32,21 @@ window.TEXTS = {
  gift_crown:{ar:'تاج',en:'Crown',fr:'Couronne'},
  not_enough:{ar:'رصيدك ما يكفي',en:'Not enough coins',fr:'Pas assez de pièces'},
  room_ended:{ar:'الغرفة انتهت',en:'The room has ended',fr:'Le salon est terminé'},
+ removed:{ar:'تم إخراجك من الغرفة',en:'You were removed from the room',fr:'Vous avez été retiré du salon'},
+ btn_mute_user:{ar:'🔇 كتم',en:'🔇 Mute',fr:'🔇 Couper'},
+ btn_unmod:{ar:'إلغاء مشرف',en:'Remove mod',fr:'Retirer modérateur'},
+ confirm_remove:{ar:'إخراج هذا الشخص؟',en:'Remove this person?',fr:'Retirer cette personne ?'},
+ forgot:{ar:'نسيت كلمة السر',en:'Forgot password',fr:'Mot de passe oublié'},
+ forgot_sent:{ar:'إذا الإيميل مسجل، رح توصلك رسالة. إذا ما وصلت، كلم الإدارة.',en:'If the email is registered, you will get a message. If not, contact the admin.',fr:"Si l'e-mail existe, vous recevrez un message. Sinon, contactez l'admin."},
+ recover_title:{ar:'اكتب كلمة سر جديدة',en:'Enter a new password',fr:'Entrez un nouveau mot de passe'},
+ new_password:{ar:'كلمة السر الجديدة (8 أحرف أو أكثر)',en:'New password (8+ characters)',fr:'Nouveau mot de passe (8 caractères min.)'},
+ btn_set_password:{ar:'حفظ',en:'Save',fr:'Enregistrer'},
+ password_changed:{ar:'تم تغيير كلمة السر',en:'Password changed',fr:'Mot de passe changé'},
+ pw_short:{ar:'8 أحرف على الأقل',en:'At least 8 characters',fr:'8 caractères minimum'},
  mic_denied:{ar:'لازم تسمح للمايك',en:'Please allow the microphone',fr:'Autorisez le micro'}
 };
 // Images the admin page can upload (saved as links)
 window.IMAGES = {
  logo:{ar:'الشعار (Logo)',en:'Logo',fr:'Logo'},
- banner:{ar:'صورة البانر (فوق الصفحة)',en:'Banner (top of page)',fr:'Bannière (haut de page)'},
- gift_rose_img:{ar:'أيقونة هدية الوردة',en:'Rose gift icon',fr:'Icône cadeau rose'},
- gift_coffee_img:{ar:'أيقونة هدية القهوة',en:'Coffee gift icon',fr:'Icône cadeau café'},
- gift_crown_img:{ar:'أيقونة هدية التاج',en:'Crown gift icon',fr:'Icône cadeau couronne'}
+ banner:{ar:'صورة البانر (فوق الصفحة)',en:'Banner (top of page)',fr:'Bannière (haut de page)'}
 };

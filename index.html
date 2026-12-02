@@ -6,7 +6,8 @@ button{background:#7c4dff;color:#fff}button.s{background:#3b3566;padding:6px 10p
 <div id="langs"><button class="s" onclick="setLang('ar')">AR</button><button class="s" onclick="setLang('en')">EN</button><button class="s" onclick="setLang('fr')">FR</button></div>
 <img id="logo" hidden alt=""><img id="banner" hidden alt="">
 <div id="auth"><h2 data-i18n="app_title"></h2><input id="em" type="email" data-ph="login_email"><input id="pw" type="password" data-ph="login_password"><input id="un" data-ph="login_username">
-<div><button onclick="signIn()" data-i18n="btn_login"></button><button class="s" onclick="signUp()" data-i18n="btn_signup"></button></div><div id="amsg"></div></div>
+<div><button onclick="signIn()" data-i18n="btn_login"></button><button class="s" onclick="signUp()" data-i18n="btn_signup"></button></div><div><button class="s" onclick="forgot()" data-i18n="forgot"></button></div><div id="amsg"></div></div>
+<div id="recover" hidden class="card"><h3 data-i18n="recover_title"></h3><input id="np" type="password" data-ph="new_password"><button onclick="setNewPw()" data-i18n="btn_set_password"></button><div id="rmsg"></div></div>
 <div id="home" hidden><div><span data-i18n="hello"></span> <b id="who"></b> | 🪙<b id="coins"></b> <button class="s" onclick="out()" data-i18n="btn_logout"></button> <a id="adm" href="admin.html" hidden style="color:#aaf" data-i18n="admin_link"></a></div>
 <div><input id="rt" data-ph="new_room_ph"><button onclick="mk()" data-i18n="btn_new_room"></button></div><h3 data-i18n="live_rooms"></h3><div id="rooms"></div></div>
 <div id="room" hidden><button class="s" onclick="leave()" data-i18n="btn_leave"></button> <b id="rtitle"></b>
@@ -21,8 +22,10 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 let me,prof,rid,lk,ch,mems=[],profs={},hostId,myRole,content={},lang=localStorage.lang||'ar';
 const t=k=>content[k+'|'+lang]??(TEXTS[k]&&(TEXTS[k][lang]||TEXTS[k].ar))??k;
 const img=k=>content[k+'|all']||'';
-const GIFTS=[['gift_rose','🌹',5,'gift_rose_img'],['gift_coffee','☕',10,'gift_coffee_img'],['gift_crown','👑',50,'gift_crown_img']];
-const gIcon=g=>img(g[3])?`<img class="gi" src="${esc(img(g[3]))}" alt="">`:g[1];
+let GIFTS=[];
+const gName=g=>g['name_'+lang]||g.name_en||g.name_ar||'';
+const gIcon=g=>g.image_url?`<img class="gi" src="${esc(g.image_url)}" alt="">`:esc(g.emoji||'🎁');
+async function loadGifts(){const{data}=await sb.from('gift_types').select('*').eq('active',true).order('sort').order('id');GIFTS=data||[]}
 function applyStatic(){document.documentElement.lang=lang;document.documentElement.dir=lang==='ar'?'rtl':'ltr';document.title=t('app_title');
 document.querySelectorAll('[data-i18n]').forEach(e=>e.textContent=t(e.dataset.i18n));document.querySelectorAll('[data-ph]').forEach(e=>e.placeholder=t(e.dataset.ph));
 [['logo','logo'],['banner','banner']].forEach(([id,k])=>{const e=$(id),u=img(k);e.hidden=!u;if(u)e.src=u})}
@@ -31,10 +34,13 @@ async function loadContent(){const{data}=await sb.from('site_content').select('k
 const show=m=>{$('amsg').textContent=m;$('auth').hidden=false};
 window.signUp=async()=>{try{show('...');const{data,error}=await sb.auth.signUp({email:$('em').value.trim(),password:$('pw').value,options:{data:{username:$('un').value.trim()}}});if(error)return show(error.message);if(data.session){show(t('signup_ok'));await boot()}else show(t('signup_ok'))}catch(e){show('Error: '+(e.message||e))}};
 window.signIn=async()=>{try{show('...');const{error}=await sb.auth.signInWithPassword({email:$('em').value.trim(),password:$('pw').value});if(error)return show(error.message);await boot()}catch(e){show('Error: '+(e.message||e))}};
+window.forgot=async()=>{const em=$('em').value.trim();if(!em)return show(t('login_email'));const{error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:location.origin+location.pathname});show(error?error.message:t('forgot_sent'))};
+window.setNewPw=async()=>{const pw=$('np').value;if(pw.length<8){$('rmsg').textContent=t('pw_short');return}const{error}=await sb.auth.updateUser({password:pw});if(error){$('rmsg').textContent=error.message;return}$('rmsg').textContent=t('password_changed');setTimeout(()=>{$('recover').hidden=true;location.href=location.origin+location.pathname},1500)};
+sb.auth.onAuthStateChange((ev)=>{if(ev==='PASSWORD_RECOVERY'){$('auth').hidden=true;$('home').hidden=true;$('recover').hidden=false}});
 window.out=async()=>{await sb.auth.signOut();location.reload()};
 async function loadProf(){const{data,error}=await sb.from('profiles').select('*').eq('id',me.id).single();if(!data)throw new Error('No profile for this account. '+(error?error.message:''));prof=data;$('who').textContent=prof.username;$('coins').textContent=prof.coins;$('adm').hidden=!prof.is_admin}
 async function boot(){try{await bootInner()}catch(e){show('Error: '+(e.message||e))}}
-async function bootInner(){await loadContent();const{data:{session}}=await sb.auth.getSession();if(!session)return;me=session.user;await loadProf();if(prof.banned){alert('Banned');return out()}
+async function bootInner(){await loadContent();const{data:{session}}=await sb.auth.getSession();if(!session)return;if(!$('recover').hidden)return;me=session.user;await loadProf();loadGifts();if(prof.banned){alert('Banned');return out()}
 $('auth').hidden=true;$('home').hidden=false;listRooms();sb.channel('rooms').on('postgres_changes',{event:'*',schema:'public',table:'rooms'},listRooms).subscribe()}
 async function listRooms(){const{data}=await sb.from('rooms').select('id,title,host_id').eq('is_live',true).order('created_at',{ascending:false});
 $('rooms').innerHTML=(data||[]).map(r=>`<div class="card">${esc(r.title)} <button class="s" onclick="enter('${r.id}')">${t('btn_enter')}</button></div>`).join('')||t('no_rooms')}
@@ -48,16 +54,16 @@ ch=sb.channel('r'+id).on('postgres_changes',{event:'*',schema:'public',table:'ro
 .on('postgres_changes',{event:'UPDATE',schema:'public',table:'rooms',filter:'id=eq.'+id},p=>{if(!p.new.is_live){alert(t('room_ended'));leave()}}).subscribe()};
 async function refresh(){const{data}=await sb.from('room_members').select('*').eq('room_id',rid);mems=data||[];
 const need=mems.map(m=>m.user_id).filter(u=>!profs[u]);if(need.length){const{data:p}=await sb.from('profiles').select('id,username').in('id',need);(p||[]).forEach(x=>profs[x.id]=x.username)}
-const my=mems.find(m=>m.user_id===me.id);if(!my)return;const prev=myRole;myRole=my.role;render();if(prev!==myRole)await connectAudio()}
+const my=mems.find(m=>m.user_id===me.id);if(!my){if(rid){alert(t('removed'));leave()}return}const prev=myRole;myRole=my.role;render();if(prev!==myRole)await connectAudio()}
 const nm=u=>esc(profs[u]||'?');
-function render(){const spk=mems.filter(m=>m.role!=='listener'),ls=mems.filter(m=>m.role==='listener'),isHost=hostId===me.id||prof.is_admin;
-$('sp').innerHTML=spk.map(m=>`<span class="u" id="p${m.user_id}">${m.role==='host'?'👑 ':'🎤 '}${nm(m.user_id)} ${m.user_id!==me.id?`<button class="s" onclick="gift('${m.user_id}')">🎁</button>`:''}${isHost&&m.role==='speaker'?`<button class="s" onclick="setRole('${m.user_id}','listener')">⬇</button>`:''}</span>`).join('');
-$('ls').innerHTML=ls.map(m=>`<span class="u">${m.hand_raised?'✋ ':''}${nm(m.user_id)} ${isHost&&m.hand_raised?`<button class="s" onclick="setRole('${m.user_id}','speaker')">${t('btn_allow_speak')}</button>`:''}</span>`).join('');
+function render(){const spk=mems.filter(m=>m.role!=='listener'),ls=mems.filter(m=>m.role==='listener'),isHost=hostId===me.id||prof.is_admin,canMod=isHost||myRole==='mod';const canTouch=m=>m.role!=='host'&&(isHost||(canMod&&m.role!=='mod'&&m.user_id!==me.id));
+$('sp').innerHTML=spk.map(m=>`<span class="u" id="p${m.user_id}">${m.role==='host'?'👑 ':m.role==='mod'?'🛡 ':'🎤 '}${nm(m.user_id)} ${m.user_id!==me.id?`<button class="s" onclick="gift('${m.user_id}')">🎁</button>`:''}${canTouch(m)&&m.role!=='listener'?`<button class="s" onclick="setRole('${m.user_id}','listener')">${t('btn_mute_user')}</button>`:''}${isHost&&m.role==='speaker'?`<button class="s" onclick="setRole('${m.user_id}','mod')">🛡</button>`:''}${isHost&&m.role==='mod'?`<button class="s" onclick="setRole('${m.user_id}','speaker')">${t('btn_unmod')}</button>`:''}${canTouch(m)?`<button class="s" onclick="kick('${m.user_id}')">✖</button>`:''}</span>`).join('');
+$('ls').innerHTML=ls.map(m=>`<span class="u">${m.hand_raised?'✋ ':''}${nm(m.user_id)} ${canMod&&m.hand_raised?`<button class="s" onclick="setRole('${m.user_id}','speaker')">${t('btn_allow_speak')}</button>`:''}${canMod?`<button class="s" onclick="kick('${m.user_id}')">✖</button>`:''}</span>`).join('');
 $('ctl').innerHTML=myRole==='listener'?`<button onclick="hand(true)">${t('btn_hand')}</button><button class="s" onclick="hand(false)">${t('btn_hand_cancel')}</button>`:`<button id="mt" onclick="mute()">${t('btn_mute')}</button>`;
 if(isHost)$('ctl').innerHTML+=`<button class="s" onclick="endRoom()">${t('btn_end')}</button>`}
-window.hand=up=>sb.rpc('raise_hand',{rid,up});window.setRole=(uid,new_role)=>sb.rpc('set_role',{rid,uid,new_role});window.endRoom=()=>sb.rpc('end_room',{rid});
-window.gift=uid=>{const p=$('giftpick');p.hidden=false;p.innerHTML='<b>'+t('gift_title')+'</b><br>'+GIFTS.map((g,i)=>`<button onclick="sendGift('${uid}',${i})">${gIcon(g)} ${esc(t(g[0]))} (${g[2]})</button>`).join('')+' <button class="s" onclick="document.getElementById(\'giftpick\').hidden=true">✖</button>'};
-window.sendGift=async(uid,i)=>{const g=GIFTS[i];$('giftpick').hidden=true;const{error}=await sb.rpc('send_gift',{rid,target:uid,k:g[1],amt:g[2]});if(error)alert(error.message.includes('enough')?t('not_enough'):error.message);else loadProf()};
+window.hand=up=>sb.rpc('raise_hand',{rid,up});window.setRole=(uid,new_role)=>sb.rpc('set_role',{rid,uid,new_role});window.kick=async uid=>{if(!confirm(t('confirm_remove')))return;const{error}=await sb.rpc('kick_member',{rid,uid});if(error)alert(error.message)};window.endRoom=()=>sb.rpc('end_room',{rid});
+window.gift=async uid=>{const p=$('giftpick');p.hidden=false;if(!GIFTS.length)await loadGifts();p.innerHTML='<b>'+t('gift_title')+'</b><br>'+GIFTS.map(g=>`<button onclick="sendGift('${uid}',${g.id})">${gIcon(g)} ${esc(gName(g))} (${g.price})</button>`).join('')+' <button class="s" onclick="document.getElementById(\'giftpick\').hidden=true">✖</button>'};
+window.sendGift=async(uid,gid)=>{$('giftpick').hidden=true;const{error}=await sb.rpc('send_gift',{rid,target:uid,gid});if(error)alert(error.message.includes('enough')?t('not_enough'):error.message);else loadProf()};
 function addGift(g){const d=document.createElement('div');d.innerHTML=`🎁 ${nm(g.from_id)} ➜ ${nm(g.to_id)} ${esc(g.kind)}`;$('chat').appendChild(d);$('chat').scrollTop=1e9}
 function addMsg(m){const d=document.createElement('div');d.innerHTML=`<b>${nm(m.user_id)}:</b> ${esc(m.body)}`;$('chat').appendChild(d);$('chat').scrollTop=1e9}
 window.send=async()=>{const body=$('msg').value.trim();if(!body)return;$('msg').value='';await sb.from('messages').insert({room_id:rid,user_id:me.id,body})};
