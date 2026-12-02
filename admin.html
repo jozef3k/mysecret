@@ -2,8 +2,8 @@
 <style>body{font-family:sans-serif;max-width:640px;margin:auto;padding:12px;background:#14121f;color:#eee}button{padding:10px 12px;border:0;border-radius:8px;background:#7c4dff;color:#fff;margin:3px;font-size:15px}
 button.on{background:#4caf50}button.d{background:#b3261e}button.g{background:#3b3566}input[type=text],input[type=number]{width:100%;box-sizing:border-box;font-size:16px;padding:9px;border-radius:6px;border:0;margin:2px 0}.card{background:#1f1b33;border-radius:10px;padding:10px;margin:8px 0}
 img.p{max-width:100%;max-height:120px;display:block;margin:6px 0;background:#fff3}label{font-size:13px;color:#bbb;display:block;margin-top:6px}small{color:#aaa}#msg{position:sticky;top:0;background:#14121f;color:#8f8;padding:4px 0;min-height:20px}#msg.e{color:#ff8a80}</style></head><body>
-<h2>Control panel (owner)</h2><a href="index.html" style="color:#aaf">← Back to the app</a><div id="msg"></div>
-<div id="tabs"><button id="t_users" onclick="tab('users')">Users</button><button id="t_gifts" onclick="tab('gifts')">Gifts</button><button id="t_images" onclick="tab('images')">Images</button><button id="t_content" onclick="tab('content')">Texts</button></div>
+<h2>VIPS-Admin panel</h2><a href="index.html" style="color:#aaf">← Back to the app</a><div id="msg"></div>
+<div id="tabs"><button id="t_users" onclick="tab('users')">Users</button><button id="t_gifts" onclick="tab('gifts')">Gifts</button><button id="t_images" onclick="tab('images')">Images</button><button id="t_content" onclick="tab('content')">Texts</button><button id="t_team" onclick="tab('team')">Team</button></div>
 <div id="o"></div>
 <script src="config.js"></script><script type="module">
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2";
@@ -17,14 +17,21 @@ async function init(){const{data:{user}}=await sb.auth.getUser();if(!user){$('o'
 const{data:me}=await sb.from('profiles').select('is_admin').eq('id',user.id).single();if(!me?.is_admin){$('o').textContent='Not allowed. Admin only.';return}
 ok=true;await loadC();tab('users')}
 async function loadC(){const{data}=await sb.from('site_content').select('key,lang,value');content={};(data||[]).forEach(r=>content[r.key+'|'+r.lang]=r.value)}
-window.tab=n=>{if(!ok)return;['users','gifts','images','content'].forEach(x=>$('t_'+x).className=x===n?'on':'');({users:showUsers,gifts:showGifts,images:showImages,content:showContent})[n]()};
+window.tab=n=>{if(!ok)return;['users','gifts','images','content','team'].forEach(x=>$('t_'+x).className=x===n?'on':'');({users:showUsers,gifts:showGifts,images:showImages,content:showContent,team:showTeam})[n]()};
+// ---------- Team ----------
+window.mkOwner=async(uid,name)=>{if(!confirm('Make '+name+' a VIPS-Admin? They get FULL control of the site, like you.'))return;if(prompt('Type YES to confirm')!=='YES')return;const{error}=await sb.rpc('make_owner',{uid});say(error?error.message:'Done ✔',!!error);showUsers()};
+async function showTeam(){$('o').innerHTML='Loading...';
+const{data:us}=await sb.from('profiles').select('id,username,is_admin').order('created_at',{ascending:false});const{data:ps}=await sb.from('permissions').select('*');const{data:up}=await sb.from('user_permissions').select('user_id,perm');
+const has={};(up||[]).forEach(r=>(has[r.user_id]=has[r.user_id]||{})[r.perm]=1);
+$('o').innerHTML='<p><small>VIPS-Admin = full control. For everyone else, switch on only what they need.</small></p>'+(us||[]).map(u=>u.is_admin?`<div class="card"><b>${esc(u.username)}</b> <span style="color:#ffd54f">👑 VIPS-Admin</span> <small>(all permissions)</small></div>`:`<div class="card"><b>${esc(u.username)}</b>`+(ps||[]).map(p=>`<label style="color:#eee"><input type="checkbox" ${has[u.id]&&has[u.id][p.key]?'checked':''} onchange="tg('${u.id}','${p.key}',this)"> ${esc(p.key)} <small>${esc(p.label)}</small></label>`).join('')+'</div>').join('')}
+window.tg=async(uid,p,el)=>{const{error}=await sb.rpc(el.checked?'grant_perm':'revoke_perm',{uid,p});if(error){el.checked=!el.checked;say(error.message,1)}else say('Saved ✔')};
 // ---------- Users ----------
 async function showUsers(){$('o').innerHTML='Loading...';
 const{data:us}=await sb.from('profiles').select('*').order('created_at',{ascending:false});const{data:rs}=await sb.from('rooms').select('*').eq('is_live',true);
 let em={};try{(await fn('list')).users.forEach(u=>em[u.id]=u)}catch(e){say('Emails unavailable: '+e.message+' (deploy the admin-users function)',1)}
 $('o').innerHTML=`<button onclick="newUser()">+ Create user</button><h3>Live rooms (${rs.length})</h3>`+rs.map(r=>`<div class="card">${esc(r.title)} <button class="d" onclick="endR('${r.id}')">End room</button></div>`).join('')+
-`<h3>Users (${us.length})</h3>`+us.map(u=>{const e=em[u.id]||{};return `<div class="card"><b>${esc(u.username)}</b> ${u.is_admin?'👑':''} ${u.banned?'⛔':''}<br><small>${esc(e.email||'email: n/a')}<br>🪙${u.coins} · last login: ${e.last_sign_in_at?esc(e.last_sign_in_at.slice(0,16).replace('T',' ')):'never'}</small><br>
-<button class="g" onclick="ban('${u.id}',${!u.banned})">${u.banned?'Unban':'Ban'}</button><button class="g" onclick="give('${u.id}')">+ coins</button><button class="g" onclick="chEmail('${u.id}')">Change email</button><button class="g" onclick="setPw('${u.id}')">Set temp password</button><button class="d" onclick="del('${u.id}','${esc(u.username)}')">Delete</button></div>`}).join('')}
+`<h3>Users (${us.length})</h3>`+us.map(u=>{const e=em[u.id]||{};return `<div class="card"><b>${esc(u.username)}</b> ${u.is_admin?'<span style="color:#ffd54f">👑 VIPS-Admin</span>':''} ${u.must_change_password?'🔑':''} ${u.banned?'⛔':''}<br><small>${esc(e.email||'email: n/a')}<br>🪙${u.coins} · last login: ${e.last_sign_in_at?esc(e.last_sign_in_at.slice(0,16).replace('T',' ')):'never'}</small><br>
+<button class="g" onclick="ban('${u.id}',${!u.banned})">${u.banned?'Unban':'Ban'}</button><button class="g" onclick="give('${u.id}')">+ coins</button><button class="g" onclick="chEmail('${u.id}')">Change email</button><button class="g" onclick="setPw('${u.id}')">Set temp password</button>${u.is_admin?'':`<button class="g" onclick="mkOwner('${u.id}','${esc(u.username)}')">Make VIPS-Admin</button>`}<button class="d" onclick="del('${u.id}','${esc(u.username)}')">Delete</button></div>`}).join('')}
 window.ban=async(uid,b)=>{const{error}=await sb.rpc('admin_ban',{uid,b});if(error)say(error.message,1);showUsers()};
 window.give=async uid=>{const a=+prompt('How many coins? (negative to remove)','50');if(!a)return;const{error}=await sb.rpc('admin_give',{uid,amt:a});if(error)say(error.message,1);showUsers()};
 window.endR=async rid=>{await sb.rpc('end_room',{rid});showUsers()};
